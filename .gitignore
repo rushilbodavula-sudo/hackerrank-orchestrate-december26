@@ -1,0 +1,33 @@
+# Local environment and secrets
+.venv/
+code/.venv/
+.env
+*.env
+!code/config.example.env
+
+# Run artefacts
+code/.cache/
+code/logs/
+__pycache__/
+.pytest_cache/
+
+# Generated submission files (keep out of version control)
+/output.csv
+/output.partial.csv
+/output.rehearsal*.csv
+/output.baseline.csv
+/output.samples*.csv
+code.zip
+*.zip.bak
+chat_transcript.zip
+agent-trace/
+agent-trace.zip
+log.txt
+submission-stage/
+code/traces/
+code/dev_traces/
+/output.*.csv
+
+# Local notes and editor settings (not published)
+REPO_DIGEST.md
+.vscode/
