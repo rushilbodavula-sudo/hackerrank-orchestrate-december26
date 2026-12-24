@@ -1,14 +1,108 @@
-## About this repo
+# Campaign Budget Allocation Agent
 
-My solution to **HackerRank Orchestrate (December 2026): "Are the Campaigns Working?"**, built on 12-13 December 2026. It is a Python pipeline that uses Gemini models to decide, for each of 500 marketing requests, which client ads to fund, where, and with how much budget. It cites the records behind each decision, and an evaluator checks the result.
+This is my solution to **HackerRank Orchestrate (December 12–13, 2026): "Are the Campaigns Working?"**. It is a Python pipeline that decides which ads to fund, where, and with how much budget, for 500 budget requests across 30 clients, and it includes an evaluator that re-derives every plan.
 
-- **Solution:** everything I wrote is in [`code/`](./code). [`code/README.md`](./code/README.md) explains how it works, and the evaluation reports are in [`code/evaluation/`](./code/evaluation).
-- **Dataset:** `dataset/` is included unchanged from HackerRank's public starter repo, [interviewstreet/hackerrank-orchestrate-december26](https://github.com/interviewstreet/hackerrank-orchestrate-december26). You can also get it from there.
-- **Run it:** create a virtual environment, run `pip install -r code/requirements.txt`, copy `code/config.example.env` to `code/.env` and add your own `GEMINI_API_KEY`. Then follow [`code/README.md`](./code/README.md) for the exact command that reproduces the submitted run, the tests and the evaluator.
-- **Not included:** the generated `output.csv`, per-case traces, model-call logs, development transcripts and submission ZIPs. They are produced locally when you run the pipeline.
-- **License:** my code is under the [MIT License](./LICENSE). The challenge files (`problem_statement.md`, `AGENTS.md`, `SUBMISSION.md`, `agent_trace_instructions.md`, the rest of this README below) and the `dataset/` folder belong to HackerRank and are not covered by that license.
+## Snapshot
+
+| Measure | Result |
+| --- | --- |
+| Reference plans matched (allocations on the labelled samples) | [37 / 37](./code/README.md#the-submitted-run) |
+| Scored requests processed | 500 / 500 |
+| Evaluator: plan re-derived, no flags (`PASS`) | 310 |
+| Evaluator: plan re-derived, with warnings to review (`PASS_WITH_ISSUES`) | 190 |
+| Evaluator: failed a decision or evidence check (`FAIL`) | 0 |
+| Average pipeline model cost | about 1 cent per request ($0.0101) |
+| Cases with an ad held because a model abstained | [24 of 500](./code/README.md#known-limits) |
+
+These are my own checks, not the official HackerRank score.
+
+**Reports and code**
+
+- [`evaluation.md`](./code/evaluation/evaluation.md): the 500-case evaluation, one verdict per request
+- [`evaluation_report.md`](./code/evaluation/evaluation_report.md): edge-case tests, including whether the evaluator catches altered rows
+- [`usage_report.md`](./code/evaluation/usage_report.md): cost and token breakdown by model and stage
+- [`code/README.md`](./code/README.md): how it works, exact commands, and known limits
+- [`code/`](./code): the full source
+
+## Architecture: the model reads, the code decides
+
+1. **Extract constraints with quotes.** Gemini turns each request and spending-limit note into structured constraints. Each one needs a word-for-word quote from the source text, or code rejects it.
+   [`agent.py`](./code/agent.py), [`limits.py`](./code/limits.py), [`validate.py`](./code/validate.py)
+2. **Use two models where a misreading costs money.** Two models read each request: a quoted rule from either applies, and conflicting values hold the case. Creative checks on images, video, and copy are stricter: both models must say the ad meets the requirement, or it is not funded.
+   [`merge.py`](./code/merge.py), [`creative.py`](./code/creative.py)
+3. **Allocate in plain Python.** Deterministic code applies eligibility, the secondary-metric limit, caps, and whole-block rules, then computes every dollar. No model sets an amount.
+   [`policy.py`](./code/policy.py), [`booking.py`](./code/booking.py)
+4. **Re-derive the plan independently.** The evaluator shares no code with the allocator and recomputes each plan with its own SQL and arithmetic. It does start from the model-extracted constraints saved in the traces. It re-checks their quotes, but a rule that both models missed or misread is wrong on both sides.
+   [`rederive.py`](./code/evaluation/rederive.py), [`verdicts.py`](./code/evaluation/verdicts.py), [`evaluation/main.py`](./code/evaluation/main.py)
+
+[`main.py`](./code/main.py) runs the pipeline from start to finish.
+
+## Two real cases
+
+```text
+case_36   FUNDED   (PASS)
+  request   one $125 block; maximize net contribution within a service limit
+  result    ad_09 gets $125
+  evaluator re-derived the same plan; all 9 cited records valid
+
+case_303  HELD     (PASS_WITH_ISSUES, flag: creative_held)
+  request   $150 budget; the ad must meet a creative requirement
+  earlier   ad_33 gets $150 in a previous full run
+  submitted ad_33 gets $0 because one creative model abstained
+  reading   likely a false hold
+```
+
+`case_303` shows the cost of the safety rule: the evaluator confirmed that the rule was followed, not that holding the ad was right. Sources: [`evaluation.md`](./code/evaluation/evaluation.md), [`code/README.md`](./code/README.md#known-limits), and the run comparison in [`PROJECT_GUIDE.md`](./PROJECT_GUIDE.md).
+
+## Post-mortem: what held the score back
+
+1. **Passing 37/37 samples wasn't real coverage.** Harder edge cases outside the samples drove the scoring spread.
+2. **I didn't measure the cost of safety.** In 24 cases, an ad was held because at least one model couldn't decide. The evaluator found zero rule violations, but I never measured over-caution.
+3. **I kept the model too far from decisions.** I now think a bounded agent that proposes plans for deterministic code to verify would be just as safe and more capable.
+4. **Explanation length mattered.** My rationales ran about 2.5x longer than the reference ones, when the brief asked for concise ones.
+5. **I built faster than I understood.** AI coding tools made it easy to ship ahead of full ownership. I caught that right before the interview.
+
+## Quickstart
+
+Requires Python 3.11 and a Gemini API key.
+
+```bash
+git clone https://github.com/rushilbodavula-sudo/hackerrank-orchestrate-december26.git
+cd hackerrank-orchestrate-december26
+python -m venv code/.venv
+
+# Windows
+code/.venv/Scripts/python -m pip install -r code/requirements.txt
+# macOS/Linux
+code/.venv/bin/python -m pip install -r code/requirements.txt
+
+cp code/config.example.env code/.env    # then set GEMINI_API_KEY=<your key> in code/.env
+```
+
+See [`code/README.md`](./code/README.md) for the exact [run](./code/README.md#reproduce-outputcsv), [test](./code/README.md#tests), and evaluator commands. A full run makes paid API calls, and model answers can vary between runs.
+
+- **Not tracked in git:** the generated `output.csv`, per-case traces, model-call logs, development transcripts, and submission ZIPs. The pipeline creates the output, traces, and logs locally.
+
+## Repo layout
+
+| Path | Contents |
+| --- | --- |
+| [`code/`](./code) | Pipeline, prompts, evaluator, tests, and reports |
+| [`SPEC.md`](./SPEC.md) | Design spec and decision log |
+| [`PROJECT_GUIDE.md`](./PROJECT_GUIDE.md) | Guided explanation of the project |
+| [`dataset/`](./dataset) | HackerRank's challenge data, unchanged from the [starter repo](https://github.com/interviewstreet/hackerrank-orchestrate-december26) |
+| [`problem_statement.md`](./problem_statement.md), [`AGENTS.md`](./AGENTS.md), [`SUBMISSION.md`](./SUBMISSION.md), [`agent_trace_instructions.md`](./agent_trace_instructions.md) | HackerRank's challenge documents |
+
+## License
+
+My work is under the [MIT License](./LICENSE): `code/`, `SPEC.md`, and `PROJECT_GUIDE.md`.
+
+HackerRank owns the challenge documents (`problem_statement.md`, `AGENTS.md`, `SUBMISSION.md`, `agent_trace_instructions.md`), the original challenge brief below, and `dataset/`. The MIT License does not cover them.
 
 ---
+
+<details>
+<summary>Original Challenge Brief & Dataset Reference</summary>
 
 # HackerRank Orchestrate - December 2026
 
@@ -21,33 +115,6 @@ Across 30 client campaigns, decide which ads to fund, where to run them, and how
 Inspect the copy, image, or video when it could change your recommendation. Use completed A/B comparisons to explain what the evidence supports, or propose a future test when the client needs more evidence.
 
 Read [`problem_statement.md`](./problem_statement.md) for the complete challenge contract.
-
----
-
-## Quick Start
-
-Clone the repository and open it at the root.
-
-```bash
-git clone https://github.com/interviewstreet/hackerrank-orchestrate-december26.git
-cd hackerrank-orchestrate-december26
-```
-
-Start your AI coding tool from the repository root. Follow the per-turn logging format in [`AGENTS.md`](./AGENTS.md).
-
-Build your agent and evaluator in `code/`. Use the Python starter files or another language, and document your setup and run commands in your solution README.
-
-- Read the supplied files in `dataset/` and use the sample requests and worked plans to check your implementation.
-- Generate one campaign plan for each request in `dataset/marketing_requests.csv`. Write the generated file to `output.csv` in the repository root.
-- Run your evaluator on the agent traces for the scored requests and include the results in `code.zip`.
-
-After implementing the Python starter, run it with the command below.
-
-```bash
-python3 code/main.py
-```
-
-The blank template at [`dataset/output.csv`](./dataset/output.csv) shows the required header. Submit the `output.csv` generated at the repository root.
 
 ---
 
@@ -100,50 +167,5 @@ Build and run an evaluator on your agent’s full scored run. Check how the agen
 evaluation/evaluation.md
 evaluation/usage_report.md
 ```
----
 
-## Chat Transcript
-
-Keep an append-only `log.txt` beside `AGENTS.md`. Each turn should include `User Prompt`, `Agent Response Summary`, `Actions`, and `Context`. Mark any summaries, omissions, and redactions. Follow the [development transcript format](./AGENTS.md#development-transcript).
-
-Export the coding-agent sessions you used to build the solution into `agent-trace.zip`. Put it alongside `log.txt` at the root of `chat_transcript.zip`. Follow the [trace export instructions](./agent_trace_instructions.md).
-
-```text
-chat_transcript.zip
-├── log.txt
-└── agent-trace.zip
-```
-
----
-
-## Packaging and Submission
-
-| Item | Description |
-| --- | --- |
-| `code.zip` | Runnable agent, evaluator, and tools, plus prompts, dependencies, configuration templates, a solution README, scored agent traces, and both evaluation reports |
-| `output.csv` | Generated campaign plans for the 500 scored requests |
-| `chat_transcript.zip` | Development log and exported coding-agent session traces |
-
-Include setup instructions and commands to reproduce `output.csv` and the evaluator results in your solution README. Explain how your agent uses comparisons, how your evaluator reviews decisions, and any nondeterminism that affects reproducibility.
-
-From the repository root, archive the contents of `code/` so the reports land at `evaluation/evaluation.md` and `evaluation/usage_report.md` inside the ZIP. Follow the [Code ZIP instructions](SUBMISSION.md#code-zip) to exclude local files, and move any earlier `code.zip` aside before packaging.
-
-**macOS and Linux**
-
-```bash
-(cd code && zip -r ../code.zip . -x '__pycache__/*' '*/__pycache__/*' '.venv/*' '*/.venv/*' 'node_modules/*' '*/node_modules/*')
-```
-
-**Windows PowerShell**
-
-```powershell
-Compress-Archive -Path .\code\* -DestinationPath .\code.zip
-```
-
-### Submit with Orchestrate MCP
-
-1. Open the [December challenge](https://www.hackerrank.com/contests/hackerrank-orchestrate-december26/challenges/are-the-campaigns-working), click **Setup MCP**, and follow the instructions for your coding assistant. If prompted, sign in with the HackerRank account you registered with and authorize the connection.
-2. Open this repository in your assistant. When your solution is ready, ask **“Help me prepare my December Orchestrate submission.”** Your assistant can check the live requirements and help prepare `code.zip`, `output.csv`, and `chat_transcript.zip` using [SUBMISSION.md](SUBMISSION.md).
-3. Review the files, then ask **“Upload my prepared files and ask me before final submission.”** Check the file list and any warnings before confirming. After final submission, complete the AI interview before its deadline.
-
-You can also upload directly on the challenge page. See [Step 3 · Submit your work](https://help.hackerrank.com/articles/3728112689-hackerrank-orchestrate?lang=en#step-3-submit-your-work) for both options.
+</details>

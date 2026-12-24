@@ -23,6 +23,12 @@ cp code/config.example.env code/.env                                  # then add
 
 `code/.env` is read at start and never printed, logged or packaged.
 
+**If you cloned this from GitHub:**
+
+- `dataset/` is already included at the repository root. "This archive" and "not included here" above refer to the `code.zip` submitted to HackerRank.
+- The evaluator needs `output.csv` and `code/traces/`, which are not in git. Generate them first by running the pipeline below, which makes paid Gemini API calls.
+- Rerunning overwrites tracked reports: the pipeline rewrites `code/evaluation/usage_report.md`, and the evaluator rewrites `code/evaluation/evaluation.md`.
+
 ## Reproduce output.csv
 
 One command, run from `<checkout>`:
